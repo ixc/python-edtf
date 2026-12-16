@@ -59,7 +59,8 @@ def text_to_edtf(text: str) -> str | None:
     if not text:
         return None
 
-    t = text.lower()
+    # Read an en dash or em dash as a hyphen, so "1851–1852" is a range.
+    t = text.lower().replace("\u2013", "-").replace("\u2014", "-")
 
     # try parsing the whole thing
     result: str | None = text_to_edtf_date(t)
