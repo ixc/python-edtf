@@ -546,14 +546,16 @@ class UnspecifiedIntervalSection(EDTFObject):
         if lean not in (EARLIEST, LATEST):
             raise ValueError("lean must be one of EARLIEST or LATEST")
 
+        # An unknown side with no date on the other side to pad from ("/.."
+        # or "../") is as wide as an open side.
         if lean == EARLIEST:
-            if self.is_unknown:
+            if self.is_unknown and self.other is not None:
                 upper = self.other._strict_date(LATEST)
                 return apply_delta(sub, upper, appsettings.DELTA_IF_UNKNOWN)
             else:
                 return -math.inf
         elif lean == LATEST:
-            if self.is_unknown:
+            if self.is_unknown and self.other is not None:
                 lower = self.other._strict_date(EARLIEST)
                 return apply_delta(add, lower, appsettings.DELTA_IF_UNKNOWN)
             else:
@@ -716,28 +718,16 @@ class Unspecified(Date):
 
 class Level1Interval(Interval):
     def __init__(self, lower: Optional[dict] = None, upper: Optional[dict] = None):  # noqa
-        if lower:
-            if lower["date"] == "..":
-                self.lower = UnspecifiedIntervalSection(
-                    True, UncertainOrApproximate(**upper)
-                )
-            else:
-                self.lower = UncertainOrApproximate(**lower)
-        else:
-            self.lower = UnspecifiedIntervalSection(
-                False, UncertainOrApproximate(**upper)
-            )
-        if upper:
-            if upper["date"] == "..":
-                self.upper = UnspecifiedIntervalSection(
-                    True, UncertainOrApproximate(**lower)
-                )
-            else:
-                self.upper = UncertainOrApproximate(**upper)
-        else:
-            self.upper = UnspecifiedIntervalSection(
-                False, UncertainOrApproximate(**lower)
-            )
+        # Each side is a date, ".." (open) or None (unknown). An open or unknown
+        # side keeps the date on the other side, if there is one, to pad from.
+        lower_date = (
+            UncertainOrApproximate(**lower) if lower and lower["date"] != ".." else None
+        )
+        upper_date = (
+            UncertainOrApproximate(**upper) if upper and upper["date"] != ".." else None
+        )
+        self.lower = lower_date or UnspecifiedIntervalSection(bool(lower), upper_date)
+        self.upper = upper_date or UnspecifiedIntervalSection(bool(upper), lower_date)
         self.is_approximate: bool = (
             self.lower.is_approximate or self.upper.is_approximate
         )

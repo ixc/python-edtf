@@ -105,6 +105,10 @@ EXAMPLES = (
     ("../2006", ("-inf", "2006-12-31")),
     # beginning January 1, 2004 with no end date
     ("2004-01-01/..", ("2004-01-01", "inf")),
+    # beginning unknown or open, and no date on the other side to pad from (#96)
+    ("/..", ("-inf", "inf")),
+    ("../", ("-inf", "inf")),
+    ("../..", ("-inf", "inf")),
     # interval beginning approximately 1984 and ending June 2004
     ("1984~/2004-06", ("1984-01-01", "2004-06-30", "1983-01-01", "2004-06-30")),
     # interval beginning 1984 and ending approximately June 2004
@@ -377,6 +381,11 @@ def test_edtf_examples(test_input, expected_tuple):
         assert result.upper_fuzzy() == upper_fuzzy, (
             f"Upper fuzzy date does not match. Expected {upper_fuzzy}, got {result.upper_fuzzy()}"
         )
+
+
+@pytest.mark.parametrize("test_input", ["/..", "../", "../.."])
+def test_interval_without_dates_round_trips(test_input):
+    assert str(parse(test_input)) == test_input
 
 
 @pytest.mark.parametrize("bad_input", BAD_EXAMPLES)
