@@ -1,7 +1,13 @@
+from datetime import date
+from math import inf
+
+from django.db import models
 from django.test import TestCase
+from django.test.utils import isolate_apps
 
 from edtf import EDTFObject, struct_time_to_jd
 from edtf import parse_edtf as parse
+from edtf.fields import EDTFField
 
 from .models import TestEvent
 
@@ -35,6 +41,61 @@ class TestEventModelTests(TestCase):
         self.assertEqual(events_desc[2].date_edtf_direct, "2020-03-15/2020-04-15")
         self.assertEqual(events_desc[3].date_edtf_direct, "2019-11")
         self.assertEqual(events_desc[4].date_display, "Approximately August 2018")
+
+    def test_ongoing_bounds_round_trip(self):
+        known_start = struct_time_to_jd(parse("2020").lower_strict())
+        for inputs in (
+            {"date_display": "2020 to present"},
+            {"date_edtf_direct": "2020/.."},
+        ):
+            with self.subTest(inputs=inputs):
+                event = TestEvent.objects.create(**inputs)
+                # Reading model attributes alone would recompute the bounds.
+                stored = TestEvent.objects.values_list(
+                    "date_earliest",
+                    "date_latest",
+                    "date_sort_ascending",
+                    "date_sort_descending",
+                ).get(pk=event.pk)
+                self.assertEqual(stored, (known_start, inf, known_start, inf))
+                event.refresh_from_db()
+                self.assertEqual(str(event.date_edtf), "2020/..")
+                self.assertEqual(event.date_earliest, known_start)
+                self.assertEqual(event.date_sort_ascending, known_start)
+                self.assertEqual(event.date_latest, inf)
+                self.assertEqual(event.date_sort_descending, inf)
+
+        unknown = TestEvent.objects.create(date_display="since 2020")
+        self.assertEqual(str(unknown.date_edtf), "2020/")
+        self.assertLess(unknown.date_sort_descending, inf)
+        self.assertFalse(
+            TestEvent.objects.filter(pk=unknown.pk, date_latest=inf).exists()
+        )
+
+    @isolate_apps("edtf_integration")
+    def test_open_endpoint_on_nullable_date_fields(self):
+        class DateBounds(models.Model):
+            display = models.CharField(max_length=255)
+            direct = models.CharField(max_length=255, blank=True)
+            earliest = models.DateField(null=True)
+            latest = models.DateField(null=True)
+            when = EDTFField(
+                natural_text_field="display",
+                direct_input_field="direct",
+                lower_strict_field="earliest",
+                upper_strict_field="latest",
+            )
+
+            class Meta:
+                app_label = "edtf_integration"
+
+            def __str__(self):
+                return self.display
+
+        event = DateBounds(display="2020 to present")
+        self.assertEqual(str(event.when), "2020/..")
+        self.assertEqual(event.earliest, date(2020, 1, 1))
+        self.assertIsNone(event.latest)
 
     def test_date_boundaries(self):
         event = TestEvent.objects.get(date_edtf_direct="2020-03-15/2020-04-15")

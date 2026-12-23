@@ -1,3 +1,4 @@
+import math
 import pickle
 
 from django.core import checks
@@ -139,7 +140,9 @@ class EDTFField(models.CharField):
             if not natural_text:
                 setattr(instance, self.natural_text_field, direct_input)
 
-        elif natural_text:
+        # Direct input also becomes the display label when none was provided.
+        # Do not parse that same EDTF expression again as natural language.
+        elif natural_text and natural_text != direct_input:
             edtf_string = text_to_edtf(natural_text)
             if edtf_string and (
                 existing_value is None or str(existing_value) != edtf_string
@@ -166,11 +169,14 @@ class EDTFField(models.CharField):
                         target_field = instance._meta.get_field(g)
                     except FieldDoesNotExist:
                         continue
-                    value = getattr(edtf, attr)()  # struct_time
+                    value = getattr(edtf, attr)()
+                    # Open endpoints are infinities, not dates to convert.
+                    unbounded = isinstance(value, float) and math.isinf(value)
                     if isinstance(target_field, models.FloatField):
-                        value = struct_time_to_jd(value)
+                        if not unbounded:
+                            value = struct_time_to_jd(value)
                     elif isinstance(target_field, models.DateField):
-                        value = struct_time_to_date(value)
+                        value = None if unbounded else struct_time_to_date(value)
                     else:
                         raise NotImplementedError(
                             f"EDTFField does not support {type(target_field)} as a derived data"
