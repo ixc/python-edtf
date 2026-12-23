@@ -260,6 +260,8 @@ The parser can parse strings such as:
 'January 12, 1940' => '1940-01-12'
 '90' => '1990' #implied century
 'January 2008' => '2008-01'
+'Spring 2021-Present' => '2021-21/..' # still ongoing, with a seasonal start
+'2020 onwards' => '2020/..' # an open end, unlike the unknown end in 'since 2020' ('2020/')
 'the year 1800' => '1800'
 '10/7/2008' => '2008-10-07' # in a full-specced date, assume US ordering
 
@@ -455,7 +457,7 @@ The `edtf.fields.EDTFField` implements a simple Django field that stores an EDTF
 
 To store a natural language value on your model, define another field, and set the `natural_text_field` parameter of your `EDTFField`.
 
-When your model is saved, the `natural_text_field` value will be parsed to set the `date_edtf` value, and the underlying EDTF object will set the `_earliest` and `_latest` fields on the model to a float value representing the Julian Date.
+When your model is saved, the `natural_text_field` value will be parsed to set the `date_edtf` value, and the underlying EDTF object will set the `_earliest` and `_latest` fields on the model to a float value representing the Julian Date. For an open endpoint (`..`), derived `FloatField` bounds keep the corresponding infinity. A derived `DateField` cannot represent infinity; use `null=True` to store an unbounded endpoint as `NULL`.
 
 > [!WARNING]
 > The conversion to and from Julian Date numerical values can be inaccurate, especially for ancient dates back to thousands of years BC. Ideally Julian Date values should be used for range and ordering operations only where complete accuracy is not required. They should __not__ be used for definitive storage or for display after roundtrip conversions.
@@ -466,28 +468,31 @@ Example usage:
 from django.db import models
 from edtf.fields import EDTFField
 
+
 class MyModel(models.Model):
-        date_display = models.CharField(
+    date_display = models.CharField(
         "Date of creation (display)",
         blank=True,
         max_length=255,
-        )
-        date_edtf = EDTFField(
+    )
+    date_edtf_direct = models.CharField(max_length=255, blank=True)
+    date_edtf = EDTFField(
         "Date of creation (EDTF)",
-        natural_text_field='date_display',
-        lower_fuzzy_field='date_earliest',
-        upper_fuzzy_field='date_latest',
-        lower_strict_field='date_sort_ascending',
-        upper_strict_field='date_sort_descending',
+        natural_text_field="date_display",
+        direct_input_field="date_edtf_direct",
+        lower_fuzzy_field="date_earliest",
+        upper_fuzzy_field="date_latest",
+        lower_strict_field="date_sort_ascending",
+        upper_strict_field="date_sort_descending",
         blank=True,
         null=True,
-        )
-        # use for filtering
-        date_earliest = models.FloatField(blank=True, null=True)
-        date_latest = models.FloatField(blank=True, null=True)
-        # use for sorting
-        date_sort_ascending = models.FloatField(blank=True, null=True)
-        date_sort_descending = models.FloatField(blank=True, null=True)
+    )
+    # use for filtering
+    date_earliest = models.FloatField(blank=True, null=True)
+    date_latest = models.FloatField(blank=True, null=True)
+    # use for sorting
+    date_sort_ascending = models.FloatField(blank=True, null=True)
+    date_sort_descending = models.FloatField(blank=True, null=True)
 ```
 
 Since the `EDTFField` and the `_earliest` and `_latest` field values are set automatically, you may want to make them readonly, or not visible in your model admin.

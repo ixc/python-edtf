@@ -1,7 +1,10 @@
 # ruff: noqa: S101 # Asserts are ok in tests
 
+from math import inf
+
 import pytest
 
+from edtf import parse_edtf
 from edtf.natlang.en import text_to_edtf
 
 
@@ -185,6 +188,44 @@ def test_natlang(input_text, expected_output):
     assert result == expected_output, (
         f"Failed for input: {input_text} - expected {expected_output}, got {result}"
     )
+
+
+@pytest.mark.parametrize(
+    "text,start",
+    [
+        ("2020-Present", "2020"),
+        ("Spring 2021-Present", "2021-21"),
+        ("2020 - Present", "2020"),
+        ("2020 to present", "2020"),
+        ("2020 onwards", "2020"),
+        ("January 2008 to NOW", "2008-01"),
+        ("January 12, 1940 – ongoing", "1940-01-12"),
+        ("circa August 1979—current", "1979-08~"),
+    ],
+)
+def test_explicit_ongoing_interval(text, start):
+    converted = text_to_edtf(text)
+    assert converted == f"{start}/.."
+    interval = parse_edtf(converted)
+    assert interval.lower_strict() == parse_edtf(start).lower_strict()
+    assert interval.upper_strict() == interval.upper_fuzzy() == inf
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("since 2020", "2020/"),
+        ("2020 - 2021", "2020/2021"),
+        ("since 2020 to present", "2020/"),
+        ("2020 to presenter", "2020"),
+        ("2020 to present a lecture", "2020"),
+        ("January to present", None),
+        ("garbage to present", None),
+        ("now", None),
+    ],
+)
+def test_ongoing_endpoint_requires_a_range_and_valid_start(text, expected):
+    assert text_to_edtf(text) == expected
 
 
 @pytest.mark.benchmark

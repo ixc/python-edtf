@@ -7,6 +7,7 @@ from datetime import datetime
 from dateutil.parser import ParserError, parse
 
 from edtf import appsettings
+from edtf.parser import is_valid_edtf
 
 # two dates where every digit of an ISO date representation is different,
 # and one is in the past and one is in the future.
@@ -21,6 +22,10 @@ CE_RE = re.compile(r"(\d{1,4}) (ad|ce|bc|bce)")
 ONE_DIGIT_PARTIAL_FIRST = re.compile(r"\d\D\b")
 TWO_DIGIT_PARTIAL_FIRST = re.compile(r"\d\d\b")
 PARTIAL_CHECK = re.compile(r"\b\d\d\d\d$")
+# Match the endpoint, not words in the label (e.g. "to present a lecture").
+OPEN_END = re.compile(
+    r"(?:[-–—]\s*|\bto\s+)(?:present|now|ongoing|current)$|\bonwards$"
+)
 SLASH_YEAR = re.compile(r"(\d\d\d\d)/(\d\d\d\d)")
 BEFORE_CHECK = re.compile(r"\b(?:before|earlier|avant)\b")
 AFTER_CHECK = re.compile(r"\b(after|since|later|aprés|apres)\b")
@@ -60,6 +65,17 @@ def text_to_edtf(text: str) -> str | None:
         return None
 
     t = text.lower()
+
+    # The fuzzy date parser may silently discard "to present" and return only
+    # the starting year. Let the regular date parser keep the start's precision.
+    endpoint = OPEN_END.search(t.rstrip())
+    if endpoint and not (BEFORE_CHECK.search(t) or AFTER_CHECK.search(t)):
+        start = text_to_edtf_date(t[: endpoint.start()].strip())
+        if start is not None:
+            interval = f"{start}/.."
+            if is_valid_edtf(interval):
+                return interval
+        return None
 
     # try parsing the whole thing
     result: str | None = text_to_edtf_date(t)
